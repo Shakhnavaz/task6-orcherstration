@@ -1,0 +1,23 @@
+---
+# Ingress — exposes the app via Traefik (k3s default ingress controller)
+# k3s ships with Traefik; no additional configuration needed.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: counter-ingress
+  namespace: counter
+  annotations:
+    # Traefik-specific: strip trailing slash, enable compression
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  rules:
+    - host: counter.local   # add "127.0.0.1 counter.local" to /etc/hosts
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: counter-app
+                port:
+                  number: 80

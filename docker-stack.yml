@@ -1,0 +1,87 @@
+version: "3.9"
+
+# Docker Swarm stack — 4 Flask replicas + 3 Redis replicas (1 master + 2 read-only)
+# NOTE: Redis replication in Swarm uses a Sentinel/master-slave topology.
+# See README.md for details on Redis replication specifics.
+
+networks:
+  app_net:
+    driver: overlay
+    attachable: true
+
+volumes:
+  redis_master_data:
+
+services:
+  # ─── Application layer: 4 replicas ───────────────────────────────────────────
+  app:
+    image: counter-app:latest
+    networks:
+      - app_net
+    environment:
+      REDIS_HOST: redis-master
+      REDIS_PORT: 6379
+      REDIS_DB: 0
+    depends_on:
+      - redis-master
+    deploy:
+      replicas: 4
+      update_config:
+        parallelism: 2
+        delay: 10s
+        order: start-first
+      rollback_config:
+        parallelism: 1
+        delay: 5s
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+        reservations:
+          cpus: "0.1"
+          memory: 64M
+    ports:
+      - target: 8000
+        published: 80
+        protocol: tcp
+        mode: ingress   # Swarm routing mesh — load-balances across 4 replicas
+
+  # ─── Redis master (accepts writes) ───────────────────────────────────────────
+  redis-master:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "60", "1", "--appendonly", "yes"]
+    networks:
+      - app_net
+    volumes:
+      - redis_master_data:/data
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager   # master stays on the manager node
+      restart_policy:
+        condition: on-failure
+
+  # ─── Redis read-replicas (2 instances) ───────────────────────────────────────
+  # IMPORTANT: Redis in Swarm does NOT support automatic failover natively.
+  # Read replicas improve read throughput but writes MUST go to redis-master.
+  # For HA with automatic failover use Redis Sentinel or Redis Cluster (see README).
+  redis-replica:
+    image: redis:7-alpine
+    command: >
+      redis-server
+      --replicaof redis-master 6379
+      --save ""
+      --appendonly no
+    networks:
+      - app_net
+    deploy:
+      replicas: 2
+      restart_policy:
+        condition: on-failure
+    depends_on:
+      - redis-master

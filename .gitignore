@@ -1,0 +1,9 @@
+backend/wheels/
+backend/vendor/
+backend/static/
+frontend/node_modules/
+locust/results/**/*.csv
+locust/results/**/*.txt
+*.pyc
+__pycache__/
+.env

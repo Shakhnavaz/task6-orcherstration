@@ -1,0 +1,69 @@
+---
+# Flask application — Deployment with 4 replicas
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: counter-app
+  namespace: counter
+  labels:
+    app: counter-app
+spec:
+  replicas: 4
+  selector:
+    matchLabels:
+      app: counter-app
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: counter-app
+    spec:
+      containers:
+        - name: app
+          image: counter-app:latest
+          imagePullPolicy: IfNotPresent   # use locally built image for k3s
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: counter-config
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "64Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            failureThreshold: 3
+---
+# ClusterIP service for the app (internal)
+apiVersion: v1
+kind: Service
+metadata:
+  name: counter-app
+  namespace: counter
+  labels:
+    app: counter-app
+spec:
+  selector:
+    app: counter-app
+  ports:
+    - port: 80
+      targetPort: 8000
